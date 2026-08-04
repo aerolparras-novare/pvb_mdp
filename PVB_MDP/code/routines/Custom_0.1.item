@@ -1,0 +1,158 @@
+package routines;
+
+import java.util.StringJoiner;
+/*
+ * user specification: the standard utility class
+ */
+public class Custom {
+
+    /**
+     * coalesce: Returns the first non-null, non-blank, and non-literal "null" value.
+     * * {Category} User Defined
+     * * {param} object(row1.column1, row1.column2) input: The columns or values to check.
+     * * {example} CustomCoalesce.coalesce(row1.col1, row1.col2, "Fallback")
+     */
+    @SafeVarargs
+    public static <T> T coalesce(T... items) {
+        if (items == null) {
+            return null;
+        }
+        
+        for (T item : items) {
+            if (item != null) {
+                // If it's a String, check for blanks AND literal "null" text
+                if (item instanceof String) {
+                    String strValue = ((String) item).trim();
+                    
+                    if (!strValue.isEmpty() && !strValue.equalsIgnoreCase("null")) {
+                        return item;
+                    }
+                } else {
+                    // For non-string types (Integer, Date, etc.), return if it passed the null check
+                    return item;
+                }
+            }
+        }
+        return null;
+    }
+    
+    /**
+     * regexDecode: Dynamically decodes an input value by evaluating the context map values as Regular Expressions.
+     * * {Category} User Defined
+     * * {param} string(context.map_residentialCode) mapping: The context variable containing the key:regex pairs.
+     * * {param} string(row1.residential_value) searchValue: The raw incoming data value to evaluate.
+     * * {example} CustomDecode.regexDecode(context.map_residentialCode, row1.my_column)
+     */
+    public static String regexDecode(String mapping, String searchValue) {
+        if (mapping == null || searchValue == null) {
+            return null;
+        }
+        
+        String target = searchValue.trim();
+        if (target.isEmpty()) {
+            return null;
+        }
+        
+        // Split context map by newlines
+        String[] lines = mapping.split("\\r?\\n");
+        
+        for (String line : lines) {
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            
+            // Limit split to 2 parts so regex patterns can safely contain colons
+            String[] parts = line.split(":", 2);
+            if (parts.length == 2) {
+                String key = parts[0].trim();
+                String regexPattern = parts[1].trim();
+                
+                try {
+                    // (?i) forces case-insensitivity automatically so context mapping stays clean
+                    // ^ and $ ensure the entire string must match the pattern, not just a substring
+                    String strictRegex = "(?i)^(" + regexPattern + ")$";
+                    
+                    if (target.matches(strictRegex)) {
+                        return key;
+                    }
+                } catch (java.util.regex.PatternSyntaxException e) {
+                    // Prevents a bad regex pattern from crashing your entire Talend ETL job
+                    System.err.println("ERROR: Invalid regex pattern for key [" + key + "]: " + regexPattern);
+                }
+            }
+        }
+        
+        return null; // Return null if no regex matches
+    }
+    
+    /**
+     * concat_ws: Concatenates any number of arguments of any data type using a specified separator.
+     * Null values are automatically skipped.
+     * * {Category} User Defined
+     * {param} string(" ") separator: The delimiter to place between elements.
+     * {param} object(args) args: Infinite list of arguments of any data type.
+     * * {example} CustomConcat.concat_ws(", ", row1.FIRST_NAME, row1.AGE, row1.HIRE_DATE)
+     */
+    public static String concat_ws(String separator, Object... args) {
+        // If the separator itself is null, default to an empty string
+        String sep = (separator == null) ? "" : separator;
+        
+        StringJoiner joiner = new StringJoiner(sep);
+        
+        if (args == null) {
+            return null;
+        }
+        
+        for (Object arg : args) {
+            // SQL CONCAT_WS explicitly skips NULL values
+            if (arg == null) {
+                continue;
+            }
+            
+            String strValue = String.valueOf(arg).trim();
+            
+            // Optional: Skip empty strings so you don't get double separators (e.g., "John,,Smith")
+            if (!strValue.isEmpty()) {
+                joiner.add(strValue);
+            }
+        }
+        
+        // If nothing was added, return null (consistent with safe SQL operations)
+        return joiner.length() == 0 ? null : joiner.toString();
+    }
+    
+    /**
+     * Converts a newline-separated string of standard filemasks into an optimized Regex string.
+     * Returns null if the input list is null, empty, or blank.
+     * * {talendTypes} String
+     * {Category} User Defined
+     * {param} string(context.yourVariable) input
+     * {example} buildRegex(context.fileListString)
+     */
+    public static String buildRegex(String newlineSeparatedMasks) {
+        // 1. Return null if the initial input string is empty
+        if (newlineSeparatedMasks == null || newlineSeparatedMasks.trim().isEmpty()) {
+            return null; 
+        }
+        
+        String[] lines = newlineSeparatedMasks.split("\\r?\\n");
+        java.util.List<String> regexPatterns = new java.util.ArrayList<String>();
+        
+        for (String line : lines) {
+            String trimmedLine = line.trim();
+            
+            if (!trimmedLine.isEmpty()) {
+                String cleanRegex = trimmedLine.replace(".", "\\.").replace("*", ".*");
+                regexPatterns.add(cleanRegex);
+            }
+        }
+        
+        // 2. Return null if the string had text but no valid file masks (e.g., just empty newlines)
+        if (regexPatterns.isEmpty()) {
+            return null;
+        }
+        
+        // Return case-insensitive regex pattern
+        return "(?i)^(" + String.join("|", regexPatterns) + ")$";
+    }
+}
